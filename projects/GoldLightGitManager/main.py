@@ -1,6 +1,7 @@
 """GoldLight Git Manager — Tkinter desktop application."""
 from __future__ import annotations
 
+import json
 import queue
 import threading
 import tkinter as tk
@@ -8,7 +9,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from pathlib import Path
 
 from git_ops import Git, GitError
-from project_store import ProjectStore, default_projects_directory
+from project_store import ProjectStore, data_directory, default_projects_directory
 
 
 class GitManagerApp(tk.Tk):
@@ -21,7 +22,10 @@ class GitManagerApp(tk.Tk):
         self.events: queue.Queue = queue.Queue()
         self.selected_path: str | None = None
         self.busy = False
+        self.settings_path = data_directory() / "settings.json"
+        self.theme_name = self._load_theme()
         self._build_ui()
+        self._apply_theme()
         self._refresh_projects()
         self.after(120, self._poll_events)
         self.after(300, self.refresh_selected)
@@ -57,6 +61,17 @@ class GitManagerApp(tk.Tk):
         self.remote_label = ttk.Label(header, text="Remote: —")
         self.remote_label.grid(row=2, column=0, sticky="w", pady=(2, 8))
         ttk.Button(header, text="Refresh", command=self.refresh_selected).grid(row=0, column=1, rowspan=2, padx=8)
+        theme_box = ttk.Frame(header)
+        theme_box.grid(row=0, column=2, rowspan=2, sticky="e", padx=(8, 0))
+        ttk.Label(theme_box, text="Theme").pack(anchor="w")
+        self.theme_var = tk.StringVar(value=self.theme_name)
+        self.theme_picker = ttk.Combobox(
+            theme_box, textvariable=self.theme_var,
+            values=("Dark", "Light", "Midnight", "Forest", "Solarized"),
+            state="readonly", width=13,
+        )
+        self.theme_picker.pack()
+        self.theme_picker.bind("<<ComboboxSelected>>", self._on_theme_selected)
 
         remote_bar = ttk.Frame(main)
         remote_bar.grid(row=1, column=0, sticky="ew", pady=(4, 8))
@@ -97,6 +112,104 @@ class GitManagerApp(tk.Tk):
         self.output.grid(row=0, column=0, sticky="ew")
         self.status = tk.StringVar(value="Ready")
         ttk.Label(main, textvariable=self.status, anchor="w").grid(row=6, column=0, sticky="ew", pady=(8, 0))
+
+    def _load_theme(self) -> str:
+        try:
+            data = json.loads(self.settings_path.read_text(encoding="utf-8"))
+            theme = data.get("theme", "Dark")
+            if theme in {"Dark", "Light", "Midnight", "Forest", "Solarized"}:
+                return theme
+        except (OSError, json.JSONDecodeError, AttributeError):
+            pass
+        return "Dark"
+
+    def _save_theme(self) -> None:
+        self.settings_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.settings_path.with_suffix(".tmp")
+        temporary.write_text(json.dumps({"theme": self.theme_name}, indent=2), encoding="utf-8")
+        temporary.replace(self.settings_path)
+
+    def _on_theme_selected(self, _event=None) -> None:
+        selected = self.theme_var.get()
+        if selected not in {"Dark", "Light", "Midnight", "Forest", "Solarized"}:
+            return
+        self.theme_name = selected
+        self._apply_theme()
+        try:
+            self._save_theme()
+        except OSError as exc:
+            self._log(f"Could not save theme preference: {exc}")
+
+    def _apply_theme(self) -> None:
+        palettes = {
+            "Dark": {
+                "bg": "#202124", "panel": "#292a2d", "field": "#17181a",
+                "fg": "#e8eaed", "muted": "#aeb4bb", "accent": "#8ab4f8",
+                "select": "#355b86", "border": "#414449",
+            },
+            "Light": {
+                "bg": "#f3f4f6", "panel": "#ffffff", "field": "#ffffff",
+                "fg": "#202124", "muted": "#5f6368", "accent": "#1a73e8",
+                "select": "#cfe2ff", "border": "#d6d9de",
+            },
+            "Midnight": {
+                "bg": "#111827", "panel": "#1b263b", "field": "#0b1220",
+                "fg": "#e5edf8", "muted": "#9aabc2", "accent": "#7dd3fc",
+                "select": "#244b70", "border": "#33445e",
+            },
+            "Forest": {
+                "bg": "#18251e", "panel": "#22352a", "field": "#101b15",
+                "fg": "#e4f1e7", "muted": "#a8c0ad", "accent": "#8bd5a5",
+                "select": "#315d43", "border": "#3d5947",
+            },
+            "Solarized": {
+                "bg": "#002b36", "panel": "#073642", "field": "#00212a",
+                "fg": "#eee8d5", "muted": "#93a1a1", "accent": "#2aa198",
+                "select": "#14545e", "border": "#31545a",
+            },
+        }
+        p = palettes.get(self.theme_name, palettes["Dark"])
+        style = ttk.Style(self)
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        self.configure(background=p["bg"])
+        style.configure(".", background=p["bg"], foreground=p["fg"], font=("Segoe UI", 9))
+        style.configure("TFrame", background=p["bg"])
+        style.configure("TLabel", background=p["bg"], foreground=p["fg"])
+        style.configure("TButton", background=p["panel"], foreground=p["fg"],
+                        bordercolor=p["border"], focusthickness=1, focuscolor=p["accent"],
+                        padding=(9, 5))
+        style.map("TButton",
+                  background=[("active", p["select"]), ("disabled", p["bg"])],
+                  foreground=[("disabled", p["muted"])])
+        style.configure("TLabelframe", background=p["bg"], foreground=p["fg"],
+                        bordercolor=p["border"])
+        style.configure("TLabelframe.Label", background=p["bg"], foreground=p["fg"])
+        style.configure("TCombobox", fieldbackground=p["field"], background=p["panel"],
+                        foreground=p["fg"], arrowcolor=p["fg"], bordercolor=p["border"])
+        style.map("TCombobox", fieldbackground=[("readonly", p["field"])],
+                  foreground=[("readonly", p["fg"])])
+        style.configure("TScrollbar", background=p["panel"], troughcolor=p["bg"],
+                        bordercolor=p["bg"], arrowcolor=p["fg"])
+        for widget in (getattr(self, "project_list", None),
+                       getattr(self, "files_list", None)):
+            if widget is not None:
+                widget.configure(
+                    background=p["field"], foreground=p["fg"],
+                    selectbackground=p["select"], selectforeground=p["fg"],
+                    highlightbackground=p["border"], highlightcolor=p["accent"],
+                    relief="flat", borderwidth=0,
+                )
+        output = getattr(self, "output", None)
+        if output is not None:
+            output.configure(
+                background=p["field"], foreground=p["fg"],
+                insertbackground=p["fg"], selectbackground=p["select"],
+                highlightbackground=p["border"], highlightcolor=p["accent"],
+                relief="flat", borderwidth=0,
+            )
 
     def _log(self, text: str) -> None:
         self.output.configure(state="normal")
@@ -305,7 +418,13 @@ class GitManagerApp(tk.Tk):
             "and delete untracked, non-ignored files. Files excluded by .gitignore are kept.\n\n"
             "This does not change or delete anything on GitHub. Continue?"
         )
-        if not messagebox.askyesno("Pull from GitHub", warning, icon="warning"):
+        if not messagebox.askyesno(
+            "Warning — Pull will discard local changes",
+            warning,
+            icon="warning",
+            default="no",
+            parent=self,
+        ):
             return
         self._run_async("Pull", lambda: Git.pull(path))
 
