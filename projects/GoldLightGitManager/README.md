@@ -16,6 +16,11 @@ A lightweight Python 3 + Tkinter desktop application for managing local project 
 - Run Git operations in a background thread so the window remains responsive.
 - Keep a local project registry in the user's application-data directory.
 
+## Appearance
+
+- Five selectable themes: Dark, Light, Midnight, Forest, and Solarized.
+- The selected theme is saved in the app's local settings and restored on the next launch.
+
 ## Requirements
 
 - Python 3.10 or newer
