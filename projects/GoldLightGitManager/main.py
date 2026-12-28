@@ -1,0 +1,346 @@
+"""GoldLight Git Manager — Tkinter desktop application."""
+from __future__ import annotations
+
+import queue
+import threading
+import tkinter as tk
+from tkinter import filedialog, messagebox, simpledialog, ttk
+from pathlib import Path
+
+from git_ops import Git, GitError
+from project_store import ProjectStore, default_projects_directory
+
+
+class GitManagerApp(tk.Tk):
+    def __init__(self) -> None:
+        super().__init__()
+        self.title("GoldLight Git Manager")
+        self.geometry("1040x680")
+        self.minsize(820, 560)
+        self.store = ProjectStore()
+        self.events: queue.Queue = queue.Queue()
+        self.selected_path: str | None = None
+        self.busy = False
+        self._build_ui()
+        self._refresh_projects()
+        self.after(120, self._poll_events)
+        self.after(300, self.refresh_selected)
+
+    def _build_ui(self) -> None:
+        self.columnconfigure(1, weight=1)
+        self.rowconfigure(0, weight=1)
+
+        sidebar = ttk.Frame(self, padding=12)
+        sidebar.grid(row=0, column=0, sticky="ns")
+        sidebar.rowconfigure(1, weight=1)
+        ttk.Label(sidebar, text="PROJECTS", font=("Segoe UI", 10, "bold")).grid(row=0, column=0, sticky="w", pady=(0, 8))
+        self.project_list = tk.Listbox(sidebar, width=28, exportselection=False)
+        self.project_list.grid(row=1, column=0, sticky="ns")
+        self.project_list.bind("<<ListboxSelect>>", self._on_select)
+        ttk.Button(sidebar, text="+ New project", command=self.new_project).grid(row=2, column=0, sticky="ew", pady=(10, 4))
+        ttk.Button(sidebar, text="Add existing folder", command=self.add_existing).grid(row=3, column=0, sticky="ew", pady=4)
+        ttk.Button(sidebar, text="Clone repository", command=self.clone_repository).grid(row=4, column=0, sticky="ew", pady=4)
+        ttk.Button(sidebar, text="Remove from list", command=self.remove_project).grid(row=5, column=0, sticky="ew", pady=(4, 0))
+
+        main = ttk.Frame(self, padding=(8, 12, 12, 12))
+        main.grid(row=0, column=1, sticky="nsew")
+        main.columnconfigure(0, weight=1)
+        main.rowconfigure(4, weight=1)
+
+        header = ttk.Frame(main)
+        header.grid(row=0, column=0, sticky="ew")
+        header.columnconfigure(0, weight=1)
+        self.project_title = ttk.Label(header, text="Select a project", font=("Segoe UI", 17, "bold"))
+        self.project_title.grid(row=0, column=0, sticky="w")
+        self.branch_label = ttk.Label(header, text="Branch: —")
+        self.branch_label.grid(row=1, column=0, sticky="w", pady=(4, 0))
+        self.remote_label = ttk.Label(header, text="Remote: —")
+        self.remote_label.grid(row=2, column=0, sticky="w", pady=(2, 8))
+        ttk.Button(header, text="Refresh", command=self.refresh_selected).grid(row=0, column=1, rowspan=2, padx=8)
+
+        remote_bar = ttk.Frame(main)
+        remote_bar.grid(row=1, column=0, sticky="ew", pady=(4, 8))
+        ttk.Button(remote_bar, text="Set GitHub remote", command=self.set_remote).pack(side="left")
+        ttk.Button(remote_bar, text="Initialize Git", command=self.initialize_git).pack(side="left", padx=6)
+        ttk.Button(remote_bar, text="Open folder", command=self.open_folder).pack(side="left")
+
+        actions = ttk.LabelFrame(main, text="Git actions", padding=8)
+        actions.grid(row=2, column=0, sticky="ew", pady=(0, 8))
+        for i in range(5):
+            actions.columnconfigure(i, weight=1)
+        self.action_buttons = []
+        for i, (label, callback) in enumerate([
+            ("Commit", self.commit),
+            ("Push", self.push),
+            ("Pull", self.pull),
+            ("Sync Local ↔ GitHub", self.sync),
+            ("Commit & Push", self.commit_push),
+        ]):
+            button = ttk.Button(actions, text=label, command=callback)
+            button.grid(row=0, column=i, sticky="ew", padx=3, pady=3)
+            self.action_buttons.append(button)
+
+        files_frame = ttk.LabelFrame(main, text="Changed files", padding=8)
+        files_frame.grid(row=4, column=0, sticky="nsew")
+        files_frame.rowconfigure(0, weight=1)
+        files_frame.columnconfigure(0, weight=1)
+        self.files_list = tk.Listbox(files_frame, height=10, font=("Consolas", 10))
+        self.files_list.grid(row=0, column=0, sticky="nsew")
+        scroll = ttk.Scrollbar(files_frame, orient="vertical", command=self.files_list.yview)
+        scroll.grid(row=0, column=1, sticky="ns")
+        self.files_list.configure(yscrollcommand=scroll.set)
+
+        log_frame = ttk.LabelFrame(main, text="Operation output", padding=8)
+        log_frame.grid(row=5, column=0, sticky="ew", pady=(8, 0))
+        log_frame.columnconfigure(0, weight=1)
+        self.output = tk.Text(log_frame, height=7, wrap="word", state="disabled", font=("Consolas", 9))
+        self.output.grid(row=0, column=0, sticky="ew")
+        self.status = tk.StringVar(value="Ready")
+        ttk.Label(main, textvariable=self.status, anchor="w").grid(row=6, column=0, sticky="ew", pady=(8, 0))
+
+    def _log(self, text: str) -> None:
+        self.output.configure(state="normal")
+        self.output.insert("end", text.rstrip() + "\n")
+        self.output.see("end")
+        self.output.configure(state="disabled")
+
+    def _refresh_projects(self) -> None:
+        self.project_list.delete(0, "end")
+        for project in self.store.projects:
+            self.project_list.insert("end", project["name"])
+        if self.store.projects and self.selected_path is None:
+            self.project_list.selection_set(0)
+            self._on_select()
+
+    def _selected_project(self) -> dict | None:
+        if not self.selected_path:
+            return None
+        return next((p for p in self.store.projects if p["path"] == self.selected_path), None)
+
+    def _on_select(self, _event=None) -> None:
+        selection = self.project_list.curselection()
+        if not selection:
+            return
+        project = self.store.projects[selection[0]]
+        self.selected_path = project["path"]
+        self.project_title.configure(text=project["name"])
+        self.refresh_selected()
+
+    def _require_project(self) -> str | None:
+        if not self.selected_path:
+            messagebox.showinfo("Select a project", "Choose or add a project first.")
+            return None
+        if not Path(self.selected_path).is_dir():
+            messagebox.showerror("Folder missing", "The selected project folder no longer exists.")
+            return None
+        return self.selected_path
+
+    def refresh_selected(self) -> None:
+        path = self._require_project()
+        if not path:
+            return
+        self.files_list.delete(0, "end")
+        if not Git.is_repository(path):
+            self.branch_label.configure(text="Branch: Not a Git repository")
+            self.remote_label.configure(text="Remote: —")
+            self.files_list.insert("end", "This folder has not been initialized with Git.")
+            return
+        try:
+            branch, changes = Git.status(path)
+            remote = Git.remote_url(path) or "Not configured"
+            self.branch_label.configure(text=f"Branch: {branch}")
+            self.remote_label.configure(text=f"Remote: {remote}")
+            if changes:
+                for line in changes:
+                    self.files_list.insert("end", line)
+            else:
+                self.files_list.insert("end", "Working tree clean")
+        except GitError as exc:
+            self._show_error(exc)
+
+    def _run_async(self, label: str, operation) -> None:
+        if self.busy:
+            messagebox.showinfo("Please wait", "Another Git operation is already running.")
+            return
+        self.busy = True
+        self.status.set(label + "…")
+        for button in self.action_buttons:
+            button.configure(state="disabled")
+
+        def worker():
+            try:
+                result = operation()
+                self.events.put(("success", label, result or "Completed."))
+            except Exception as exc:
+                self.events.put(("error", label, exc))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _poll_events(self) -> None:
+        try:
+            while True:
+                kind, label, result = self.events.get_nowait()
+                self.busy = False
+                for button in self.action_buttons:
+                    button.configure(state="normal")
+                if kind == "success":
+                    self.status.set(label + " completed")
+                    self._log(f"$ {label}\n{result}")
+                    self.refresh_selected()
+                else:
+                    self.status.set(label + " failed")
+                    self._log(f"! {label}: {result}\n{getattr(result, 'output', '')}")
+                    self._show_error(result)
+        except queue.Empty:
+            pass
+        self.after(120, self._poll_events)
+
+    def _show_error(self, error) -> None:
+        detail = str(error)
+        output = getattr(error, "output", "")
+        if output:
+            detail += "\n\n" + output
+        messagebox.showerror("Git Manager", detail)
+
+    def new_project(self) -> None:
+        name = simpledialog.askstring("New project", "Project name:")
+        if not name:
+            return
+        try:
+            path = self.store.create(name)
+            self.selected_path = str(path)
+            self._refresh_projects()
+            self._log(f"Created project folder: {path}")
+        except Exception as exc:
+            messagebox.showerror("Could not create project", str(exc))
+
+    def add_existing(self) -> None:
+        folder = filedialog.askdirectory(title="Choose an existing project folder")
+        if not folder:
+            return
+        name = simpledialog.askstring("Project name", "Display name:", initialvalue=Path(folder).name)
+        if not name:
+            return
+        self.store.add(name, folder)
+        self.selected_path = str(Path(folder).resolve())
+        self._refresh_projects()
+        self._log(f"Added existing folder: {folder}")
+
+    def clone_repository(self) -> None:
+        url = simpledialog.askstring("Clone repository", "GitHub or Git remote URL:")
+        if not url:
+            return
+        name = simpledialog.askstring("Project name", "Name for this project:", initialvalue=url.rstrip("/").split("/")[-1].removesuffix(".git"))
+        if not name:
+            return
+        parent = filedialog.askdirectory(title="Choose parent folder", initialdir=str(default_projects_directory()))
+        if not parent:
+            return
+        destination = Path(parent) / self.store.slug(name)
+        self._run_async("Clone repository", lambda: self._clone_and_register(name, url, destination))
+
+    def _clone_and_register(self, name: str, url: str, destination: Path) -> str:
+        result = Git.clone(url, destination)
+        self.store.add(name, destination)
+        return result or f"Cloned into {destination}"
+
+    def set_remote(self) -> None:
+        path = self._require_project()
+        if not path:
+            return
+        if not Git.is_repository(path):
+            messagebox.showinfo("Initialize Git first", "Use Initialize Git before configuring a remote.")
+            return
+        url = simpledialog.askstring("GitHub remote", "Repository URL (HTTPS or SSH):", initialvalue=Git.remote_url(path))
+        if not url:
+            return
+        self._run_async("Set GitHub remote", lambda: Git.set_remote(path, url))
+
+    def initialize_git(self) -> None:
+        path = self._require_project()
+        if not path:
+            return
+        if Git.is_repository(path):
+            messagebox.showinfo("Already initialized", "This folder is already inside a Git repository.")
+            return
+        if not messagebox.askyesno("Initialize Git", "Initialize a Git repository in this folder?"):
+            return
+        self._run_async("Initialize Git", lambda: Git.init(path))
+
+    def commit(self) -> None:
+        path = self._require_project()
+        if not path:
+            return
+        message = simpledialog.askstring("Commit changes", "Commit message:")
+        if not message:
+            return
+        self._run_async("Commit", lambda: Git.commit(path, message))
+
+    def push(self) -> None:
+        path = self._require_project()
+        if path:
+            self._run_async("Push", lambda: Git.push(path))
+
+    def pull(self) -> None:
+        path = self._require_project()
+        if path:
+            if not messagebox.askyesno("Pull changes", "Pull and rebase from the configured upstream? Resolve any conflicts with your normal Git tools."):
+                return
+            self._run_async("Pull", lambda: Git.pull(path))
+
+    def sync(self) -> None:
+        path = self._require_project()
+        if path:
+            if not messagebox.askyesno("Sync local and GitHub", "Fetch, rebase local commits onto the remote, then push? Uncommitted changes will not be committed automatically."):
+                return
+            self._run_async("Sync Local ↔ GitHub", lambda: Git.sync(path))
+
+    def commit_push(self) -> None:
+        path = self._require_project()
+        if not path:
+            return
+        message = simpledialog.askstring("Commit & Push", "Commit message:")
+        if not message:
+            return
+
+        def operation():
+            commit_output = Git.commit(path, message)
+            push_output = Git.push(path)
+            return "COMMIT:\n" + commit_output + "\n\nPUSH:\n" + push_output
+
+        self._run_async("Commit & Push", operation)
+
+    def open_folder(self) -> None:
+        path = self._require_project()
+        if not path:
+            return
+        import os
+        import subprocess
+        import sys
+        if sys.platform == "win32":
+            os.startfile(path)  # type: ignore[attr-defined]
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", path])
+        else:
+            subprocess.Popen(["xdg-open", path])
+
+    def remove_project(self) -> None:
+        project = self._selected_project()
+        if not project:
+            return
+        if not messagebox.askyesno("Remove project", f"Remove '{project['name']}' from the list?\n\nThe folder and its files will NOT be deleted."):
+            return
+        self.store.remove_from_list(project["path"])
+        self.selected_path = None
+        self._refresh_projects()
+        self.project_title.configure(text="Select a project")
+        self.branch_label.configure(text="Branch: —")
+        self.remote_label.configure(text="Remote: —")
+        self.files_list.delete(0, "end")
+
+
+if __name__ == "__main__":
+    if not Git.available():
+        print("Warning: Git was not found on PATH. Install Git to use repository actions.")
+    app = GitManagerApp()
+    app.mainloop()
