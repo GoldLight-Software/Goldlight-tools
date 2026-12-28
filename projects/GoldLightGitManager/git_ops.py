@@ -144,7 +144,7 @@ class Git:
         upstream = Git.run(folder, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
         reset_output = Git.run(folder, "reset", "--hard", upstream)
         clean_output = Git.run(folder, "clean", "-fd")
-        return "\\n".join(part for part in (
+        return "\n".join(part for part in (
             "Fetched from origin.",
             fetch_output,
             f"Local branch reset to {upstream}.",
@@ -162,7 +162,7 @@ class Git:
         Git.run(folder, "apply", "--check", "--", str(patch))
         stat_output = Git.run(folder, "apply", "--stat", "--", str(patch))
         apply_output = Git.run(folder, "apply", "--", str(patch))
-        return "\\n".join(part for part in (
+        return "\n".join(part for part in (
             "Patch validation passed.",
             stat_output,
             apply_output or "Patch applied successfully.",
