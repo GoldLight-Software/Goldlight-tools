@@ -121,21 +121,52 @@ class Git:
 
     @staticmethod
     def pull(folder: str | Path) -> str:
+        """Replace the local tracked working tree with its configured upstream."""
         if not Git.remote_url(folder):
             raise GitError("No 'origin' remote is configured.")
         if not Git._has_upstream(folder):
-            raise GitError("This branch has no upstream yet. Push it first to set upstream tracking.")
-        return Git.run(folder, "pull", "--rebase")
+            raise GitError("This branch has no upstream. Clone the repository or push the branch first.")
+
+        git_dir = Path(Git.run(folder, "rev-parse", "--git-dir"))
+        if not git_dir.is_absolute():
+            git_dir = (Path(folder).resolve() / git_dir).resolve()
+        in_progress = [
+            git_dir / "rebase-apply",
+            git_dir / "rebase-merge",
+            git_dir / "MERGE_HEAD",
+            git_dir / "CHERRY_PICK_HEAD",
+            git_dir / "REVERT_HEAD",
+        ]
+        if any(item.exists() for item in in_progress):
+            raise GitError("A merge, rebase, cherry-pick, or revert is already in progress. Finish or abort it before Pull.")
+
+        fetch_output = Git.run(folder, "fetch", "--prune", "origin")
+        upstream = Git.run(folder, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
+        reset_output = Git.run(folder, "reset", "--hard", upstream)
+        clean_output = Git.run(folder, "clean", "-fd")
+        return "\\n".join(part for part in (
+            "Fetched from origin.",
+            fetch_output,
+            f"Local branch reset to {upstream}.",
+            reset_output,
+            "Removed untracked, non-ignored files.",
+            clean_output,
+            "Ignored files were preserved.",
+        ) if part)
 
     @staticmethod
-    def sync(folder: str | Path) -> str:
-        if not Git.remote_url(folder):
-            raise GitError("No 'origin' remote is configured. Add a GitHub remote first.")
-        if Git._has_upstream(folder):
-            Git.run(folder, "fetch", "origin")
-            Git.run(folder, "pull", "--rebase")
-            return Git.push(folder)
-        return Git.push(folder)
+    def apply_patch(folder: str | Path, patch_file: str | Path) -> str:
+        patch = Path(patch_file).expanduser().resolve()
+        if not patch.is_file():
+            raise GitError(f"Patch file does not exist: {patch}")
+        Git.run(folder, "apply", "--check", "--", str(patch))
+        stat_output = Git.run(folder, "apply", "--stat", "--", str(patch))
+        apply_output = Git.run(folder, "apply", "--", str(patch))
+        return "\\n".join(part for part in (
+            "Patch validation passed.",
+            stat_output,
+            apply_output or "Patch applied successfully.",
+        ) if part)
 
     @staticmethod
     def clone(url: str, destination: str | Path) -> str:
