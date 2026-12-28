@@ -108,7 +108,12 @@ class GitManagerApp(tk.Tk):
         self.project_list.delete(0, "end")
         for project in self.store.projects:
             self.project_list.insert("end", project["name"])
-        if self.store.projects and self.selected_path is None:
+        if self.selected_path:
+            index = next((i for i, p in enumerate(self.store.projects) if p["path"] == self.selected_path), None)
+            if index is not None:
+                self.project_list.selection_set(index)
+                self._on_select()
+        elif self.store.projects:
             self.project_list.selection_set(0)
             self._on_select()
 
@@ -136,6 +141,12 @@ class GitManagerApp(tk.Tk):
         return self.selected_path
 
     def refresh_selected(self) -> None:
+        if not self.selected_path:
+            self.branch_label.configure(text="Branch: —")
+            self.remote_label.configure(text="Remote: —")
+            self.files_list.delete(0, "end")
+            self.files_list.insert("end", "Create a project or add an existing folder to begin.")
+            return
         path = self._require_project()
         if not path:
             return
@@ -184,6 +195,9 @@ class GitManagerApp(tk.Tk):
                 for button in self.action_buttons:
                     button.configure(state="normal")
                 if kind == "success":
+                    if label == "Clone repository" and self.store.projects:
+                        self.selected_path = self.store.projects[-1]["path"]
+                        self._refresh_projects()
                     self.status.set(label + " completed")
                     self._log(f"$ {label}\n{result}")
                     self.refresh_selected()
