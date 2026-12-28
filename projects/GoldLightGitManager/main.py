@@ -73,7 +73,7 @@ class GitManagerApp(tk.Tk):
             ("Commit", self.commit),
             ("Push", self.push),
             ("Pull", self.pull),
-            ("Sync Local ↔ GitHub", self.sync),
+            ("Apply Patch", self.apply_patch),
             ("Commit & Push", self.commit_push),
         ]):
             button = ttk.Button(actions, text=label, command=callback)
@@ -297,17 +297,36 @@ class GitManagerApp(tk.Tk):
 
     def pull(self) -> None:
         path = self._require_project()
-        if path:
-            if not messagebox.askyesno("Pull changes", "Pull and rebase from the configured upstream? Resolve any conflicts with your normal Git tools."):
-                return
-            self._run_async("Pull", lambda: Git.pull(path))
+        if not path:
+            return
+        warning = (
+            "Pull will make this local project match the latest commit on its GitHub upstream.\n\n"
+            "This will discard uncommitted changes and local commits that are not on GitHub, "
+            "and delete untracked, non-ignored files. Files excluded by .gitignore are kept.\n\n"
+            "This does not change or delete anything on GitHub. Continue?"
+        )
+        if not messagebox.askyesno("Pull from GitHub", warning, icon="warning"):
+            return
+        self._run_async("Pull", lambda: Git.pull(path))
 
-    def sync(self) -> None:
+    def apply_patch(self) -> None:
         path = self._require_project()
-        if path:
-            if not messagebox.askyesno("Sync local and GitHub", "Fetch, rebase local commits onto the remote, then push? Uncommitted changes will not be committed automatically."):
-                return
-            self._run_async("Sync Local ↔ GitHub", lambda: Git.sync(path))
+        if not path:
+            return
+        patch_file = filedialog.askopenfilename(
+            title="Choose a patch file",
+            filetypes=[("Patch files", "*.patch *.diff"), ("All files", "*.*")],
+        )
+        if not patch_file:
+            return
+        if not messagebox.askyesno(
+            "Apply Patch",
+            "Apply this patch to the selected project?\n\n"
+            "Git will check whether it applies cleanly first. The patch changes local files "
+            "but does not create a commit or push anything.",
+        ):
+            return
+        self._run_async("Apply Patch", lambda: Git.apply_patch(path, patch_file))
 
     def commit_push(self) -> None:
         path = self._require_project()
