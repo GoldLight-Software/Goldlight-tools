@@ -9,7 +9,8 @@ A lightweight Python 3 + Tkinter desktop application for managing local project 
 - Detect Git repositories and show the current branch and working-tree status.
 - Review changed files.
 - Commit all current changes.
-- Push, pull, and sync with the remote.
+- Push and pull from the remote.
+- Apply a `.patch` or `.diff` file after Git checks that it applies cleanly.
 - Commit & Push in one action.
 - Add or change the `origin` remote.
 - Run Git operations in a background thread so the window remains responsive.
@@ -52,15 +53,15 @@ The app relies on Git's configured credential helper for HTTPS remotes, or the u
 
 - **Commit** — stages all changes in the selected project and creates a commit. It asks for a commit message first.
 - **Push** — pushes the current branch to its configured upstream. If there is no upstream yet, it sets one on the first push.
-- **Pull** — fetches and rebases the current branch on its upstream. Conflicts are reported; the app does not resolve them automatically.
-- **Sync Local ↔ GitHub** — fetches, rebases local commits onto the remote when an upstream exists, then pushes. If there is no upstream, it performs the first push with upstream tracking.
+- **Pull** — fetches the configured upstream, resets the local branch and tracked files to that remote commit, then removes untracked non-ignored files. This is more destructive than ordinary `git pull`: local uncommitted changes and local-only commits are discarded. Files ignored by `.gitignore` are preserved. The app asks for confirmation first.
+- **Apply Patch** — choose a `.patch` or `.diff` file. Git checks it first, then applies it to local files. It does not create a commit or push.
 - **Commit & Push** — commits current changes, then pushes.
-
-Sync does not automatically create a commit for uncommitted changes. Use **Commit & Push** when you want to send current file changes as a new commit.
 
 ## Safety notes
 
 - No force-push button is provided.
-- No reset, clean, or automatic conflict-resolution action is provided.
+- Pull uses `reset --hard` and `clean -fd` after confirmation; ignored files are preserved. It never force-pushes or changes the GitHub repository.
+- Apply Patch runs `git apply --check` before changing files.
+- No automatic conflict-resolution action is provided.
 - Git output is shown in the app.
 - A failed rebase may leave Git in a conflict state; resolve it with your normal Git tools, then continue or abort the rebase there.
