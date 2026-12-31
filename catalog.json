@@ -34,27 +34,33 @@
       "files": [
         {
           "source": "projects/GoldLightGitManager/main.py",
-          "target": "main.py"
+          "target": "main.py",
+          "sha256": "51fcae3a4423e54efa23c7fba69f5835365b7848192521ac0af9e5ea12b4375c"
         },
         {
           "source": "projects/GoldLightGitManager/git_ops.py",
-          "target": "git_ops.py"
+          "target": "git_ops.py",
+          "sha256": "5b8d7cc896e27096e8612a573972421b68e83e87f0b0a68109e493e8472dbd38"
         },
         {
           "source": "projects/GoldLightGitManager/project_store.py",
-          "target": "project_store.py"
+          "target": "project_store.py",
+          "sha256": "2e242a52fabb27647481899eafbfe627a3f21bd9ef8d06a10ae7665cc8818c6b"
         },
         {
           "source": "projects/GoldLightGitManager/README.md",
-          "target": "README.md"
+          "target": "README.md",
+          "sha256": "3cee387c4e60e28a3ebfa268aa40168f8f2407d9898b6fe10127f3214d793fb5"
         },
         {
           "source": "projects/GoldLightGitManager/.gitignore",
-          "target": ".gitignore"
+          "target": ".gitignore",
+          "sha256": "86a872e33c2d2a5268562baef99cbe4a52037e7921f9c00eaeee77c014f45fe6"
         },
         {
           "source": "projects/GoldLightGitManager/run.bat",
-          "target": "run.bat"
+          "target": "run.bat",
+          "sha256": "8856f869c6a0333725256d09b80843cc4ef7d1b7a7c017bff6fbda502e541c70"
         }
       ]
     }
