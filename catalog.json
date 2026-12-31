@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "catalog_name": "GoldLight-Software Tools",
+  "repository": "GoldLight-Software/Goldlight-tools",
+  "default_ref": "main",
+  "apps": [
+    {
+      "id": "goldlight-git-manager",
+      "name": "GoldLight Git Manager",
+      "version": "0.1.0",
+      "category": "Developer Tools",
+      "description": "A lightweight desktop Git client for managing local projects and GitHub repositories.",
+      "publisher": "GoldLight-Software",
+      "runtime": "python",
+      "executable": "py.exe",
+      "runtime_args": [
+        "-3"
+      ],
+      "entrypoint": "main.py",
+      "install_directory": "goldlight-git-manager",
+      "logo": "assets/apps/goldlight-git-manager/logo.png",
+      "banner": "assets/apps/goldlight-git-manager/banner.png",
+      "requirements": [
+        "Windows 10 or later, 64-bit",
+        "Python 3.10 or newer with Tkinter",
+        "Git for Windows"
+      ],
+      "versions": [
+        {
+          "version": "0.1.0",
+          "ref": "main"
+        }
+      ],
+      "files": [
+        {
+          "source": "projects/GoldLightGitManager/main.py",
+          "target": "main.py"
+        },
+        {
+          "source": "projects/GoldLightGitManager/git_ops.py",
+          "target": "git_ops.py"
+        },
+        {
+          "source": "projects/GoldLightGitManager/project_store.py",
+          "target": "project_store.py"
+        },
+        {
+          "source": "projects/GoldLightGitManager/README.md",
+          "target": "README.md"
+        },
+        {
+          "source": "projects/GoldLightGitManager/.gitignore",
+          "target": ".gitignore"
+        },
+        {
+          "source": "projects/GoldLightGitManager/run.bat",
+          "target": "run.bat"
+        }
+      ]
+    }
+  ]
+}
