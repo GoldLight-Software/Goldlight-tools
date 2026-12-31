@@ -12,10 +12,8 @@
       "description": "A lightweight desktop Git client for managing local projects and GitHub repositories.",
       "publisher": "GoldLight-Software",
       "runtime": "python",
-      "executable": "py.exe",
-      "runtime_args": [
-        "-3"
-      ],
+      "executable": "python.exe",
+      "runtime_args": [],
       "entrypoint": "main.py",
       "install_directory": "goldlight-git-manager",
       "logo": "assets/apps/goldlight-git-manager/logo.png",
